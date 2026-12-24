@@ -25,7 +25,7 @@ type ServerRunner struct {
 	server models.MCPServer
 
 	mu          sync.RWMutex
-	writeMu     sync.Mutex
+	writeGate   chan struct{}
 	cmd         *exec.Cmd
 	stdin       io.WriteCloser
 	cancel      context.CancelFunc
@@ -113,6 +113,7 @@ func (r *ServerRunner) Start(parent context.Context) error {
 
 	r.cmd = cmd
 	r.stdin = stdin
+	r.writeGate = make(chan struct{}, 1)
 	r.cancel = cancel
 	r.done = make(chan error, 1)
 	r.running = true
@@ -174,15 +175,13 @@ func (r *ServerRunner) SendAndWait(ctx context.Context, payload []byte) ([]byte,
 func (r *ServerRunner) send(ctx context.Context, payload []byte) error {
 	r.mu.RLock()
 	stdin := r.stdin
+	gate := r.writeGate
 	running := r.running
 	r.mu.RUnlock()
 
 	if !running || stdin == nil {
 		return errors.New("server is not running")
 	}
-
-	r.writeMu.Lock()
-	defer r.writeMu.Unlock()
 
 	// MCP servers speak JSON-RPC over stdio line by line, so each request must
 	// be terminated by '\n' to allow the child process scanner to emit frames.
@@ -191,9 +190,21 @@ func (r *ServerRunner) send(ctx context.Context, payload []byte) error {
 		return errors.New("empty payload")
 	}
 
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case gate <- struct{}{}:
+	}
+	if err := ctx.Err(); err != nil {
+		<-gate
+		return err
+	}
+	// Keep the gate until the OS write finishes, even if the caller disconnects.
+	frame := append(bytes.Clone(message), '\n')
 	writeErrCh := make(chan error, 1)
 	go func() {
-		_, err := stdin.Write(append(message, '\n'))
+		defer func() { <-gate }()
+		_, err := stdin.Write(frame)
 		writeErrCh <- err
 	}()
 
@@ -245,12 +256,12 @@ func (r *ServerRunner) Stop(ctx context.Context) error {
 	done := r.done
 	r.mu.RUnlock()
 
-	if stdin != nil {
-		_ = stdin.Close()
-	}
-
+	// Terminate a non-reading child before closing a potentially blocked pipe.
 	if cancel != nil {
 		cancel()
+	}
+	if stdin != nil {
+		_ = stdin.Close()
 	}
 
 	if cmd.Process != nil {
@@ -365,7 +376,7 @@ func (r *ServerRunner) routePending(line []byte) {
 
 	r.mu.RLock()
 	responseCh := r.pending[responseID]
-	r.mu.RUnlock()
+	defer r.mu.RUnlock()
 	if responseCh == nil {
 		return
 	}

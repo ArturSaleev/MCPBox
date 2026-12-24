@@ -109,3 +109,15 @@ Create the app as a draft first. In a new ChatGPT conversation, select the app w
 ChatGPT app features, plan availability, and screens can change. For the latest workspace rules, see [Apps in ChatGPT](https://help.openai.com/en/articles/11487775-connectors-in-chatgpt).
 
 Funnel on the same machine works with `127.0.0.1:38182`; it does not require binding to `0.0.0.0`. See [network configuration](network-access.md).
+
+## Personal Claude connections alongside ChatGPT
+
+Use the public HTTPS project endpoint and enable Bearer authentication. Keep your existing ChatGPT settings.
+
+1. Next to the project endpoint, open **OAuth connections → Claude**. Enter a person's name, unique within the project, and select **Add connection**. MCPBox supplies the callback `https://claude.ai/api/mcp/auth_callback`.
+2. Copy the Client ID from the row. Use the eye button to reveal the Client Secret. Share the MCP endpoint and this personal pair through a secure channel. Keep the project Bearer token private.
+3. In the [Claude connector settings](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), select **OAuth → Your own OAuth client** and enter the issued credentials. Create one connection per person.
+4. Invoke a tool. In Logs, check the name, the `mcp_tools_call` event and its `mcp_result` with the same `request_id`. The `oauth_client_id` field identifies the connection record. People sharing a credential pair appear under the same name.
+5. Pause a connection to block new requests using its token. To replace a compromised secret, delete and recreate the connection. Shared project credentials remain valid independently.
+
+Claude's generated Client ID identifies the project even when `resource` is absent. Conflicting project references are rejected. For ChatGPT the connection name remains the Client ID. All connections to a project share the project's enabled tools.

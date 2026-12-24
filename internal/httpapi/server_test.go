@@ -1445,7 +1445,7 @@ func TestProjectToolsCallWritesAuditLog(t *testing.T) {
 	if !strings.Contains(found.Detail, `"upstreamTool":"query"`) {
 		t.Fatalf("Detail = %s", found.Detail)
 	}
-	if !strings.Contains(found.Detail, `"sql":"SELECT 1"`) {
+	if strings.Contains(found.Detail, "SELECT 1") || strings.Contains(found.Detail, "arguments") {
 		t.Fatalf("Detail = %s", found.Detail)
 	}
 }

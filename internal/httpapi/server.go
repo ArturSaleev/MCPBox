@@ -1838,11 +1838,6 @@ func filterEnabledTools(server models.MCPServer, tools []orchestrator.Inspection
 }
 
 func (s *Server) loadServerTools(ctx context.Context, server models.MCPServer) ([]orchestrator.InspectionTool, error) {
-	server, err := s.ensureServerInitialized(ctx, server)
-	if err != nil {
-		return nil, err
-	}
-
 	var result listToolsResult
 	if err := s.fetchServerList(ctx, server, "tools/list", &result); err != nil {
 		return nil, err
@@ -3125,7 +3120,9 @@ func (s *Server) recordPerformanceMetric(
 		Success:       err == nil,
 		ErrorDetail:   truncateDetail(errorString(err)),
 	}
-	if createErr := s.store.CreatePerformanceMetric(ctx, metric); createErr != nil {
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	if createErr := s.store.CreatePerformanceMetric(writeCtx, metric); createErr != nil {
 		log.Printf("performance metric write failed: %v", createErr)
 	}
 }
@@ -3794,7 +3791,8 @@ func (s *Server) authorizeProjectConnection(w http.ResponseWriter, r *http.Reque
 		if oauthClient != nil {
 			endpointAuthorized = true
 			actor = strings.TrimSpace(oauthClient.Name)
-			r = r.Clone(connectruntime.WithAccess(r.Context(), &connectruntime.Access{Actor: actor}))
+			ctx := context.WithValue(r.Context(), oauthConnectionKey{}, oauthClient.ID)
+			r = r.Clone(connectruntime.WithAccess(ctx, &connectruntime.Access{Actor: actor}))
 		}
 	}
 	if !endpointAuthorized {

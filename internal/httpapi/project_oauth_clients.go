@@ -18,6 +18,8 @@ type createProjectOAuthClientRequest struct {
 }
 
 type projectOAuthClientResponse struct {
+	ClientID  string `json:"client_id"`
+	Claude    bool   `json:"claude"`
 	ID        uint   `json:"id"`
 	Name      string `json:"name"`
 	IsEnabled bool   `json:"is_enabled"`
@@ -209,7 +211,14 @@ func validOAuthRedirectURI(raw string) bool {
 }
 
 func mapProjectOAuthClient(client models.ProjectOAuthClient) projectOAuthClientResponse {
+	id := client.Name
+	claude := client.RedirectURI == models.ClaudeCallback
+	if claude {
+		id = models.ClaudeClientID(client.ID)
+	}
 	return projectOAuthClientResponse{
+		ClientID:  id,
+		Claude:    claude,
 		ID:        client.ID,
 		Name:      client.Name,
 		IsEnabled: client.IsEnabled,

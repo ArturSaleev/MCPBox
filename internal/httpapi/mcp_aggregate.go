@@ -203,7 +203,7 @@ func (s *Server) publishConnectSession(sessionID string, payload []byte) error {
 	}
 }
 
-func (s *Server) dispatchProjectJSONRPC(
+func (s *Server) processProjectJSONRPC(
 	ctx context.Context,
 	actor string,
 	project models.Project,
@@ -371,7 +371,6 @@ func (s *Server) dispatchProjectJSONRPC(
 		s.logProjectRPC(ctx, actor, project.ID, &tool.Server.ID, "tools/call", map[string]any{
 			"tool":         params.Name,
 			"upstreamTool": tool.Origin.Name,
-			"arguments":    params.Arguments,
 		})
 		params.Name = tool.Origin.Name
 		result, err := s.callServerMethod(ctx, tool.Server, "tools/call", params)
@@ -413,10 +412,7 @@ func (s *Server) dispatchProjectJSONRPC(
 		if err != nil {
 			return nil, false, err
 		}
-		s.logProjectRPC(ctx, actor, project.ID, &resource.Server.ID, "resources/read", map[string]any{
-			"uri":         params.URI,
-			"upstreamURI": resource.Origin.URI,
-		})
+		s.logProjectRPC(ctx, actor, project.ID, &resource.Server.ID, "resources/read", map[string]any{})
 		params.URI = resource.Origin.URI
 		result, err := s.callServerMethod(ctx, resource.Server, "resources/read", params)
 		if err != nil {
@@ -471,7 +467,6 @@ func (s *Server) dispatchProjectJSONRPC(
 		s.logProjectRPC(ctx, actor, project.ID, &prompt.Server.ID, "prompts/get", map[string]any{
 			"name":           params.Name,
 			"upstreamPrompt": prompt.Origin.Name,
-			"arguments":      params.Arguments,
 		})
 		params.Name = prompt.Origin.Name
 		result, err := s.callServerMethod(ctx, prompt.Server, "prompts/get", params)
@@ -498,20 +493,45 @@ func (s *Server) dispatchProjectJSONRPC(
 	}
 }
 
-func (s *Server) logProjectRPC(ctx context.Context, actor string, projectID uint, serverID *uint, method string, detail any) {
+func (s *Server) logProjectRPC(ctx context.Context, actor string, projectID uint, serverID *uint, method string, detail map[string]any) {
+	if trace, ok := ctx.Value(rpcTraceKey{}).(rpcTrace); ok {
+		detail["request_id"] = trace.id
+		if id, ok := ctx.Value(oauthConnectionKey{}).(uint); ok {
+			detail["oauth_client_id"] = id
+		}
+	}
 	action := "mcp_" + strings.NewReplacer("/", "_", "-", "_").Replace(strings.TrimSpace(method))
-	s.logAudit(ctx, &projectID, serverID, action, strings.TrimSpace(actor), truncateDetail(mustJSON(detail)))
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	s.logAudit(writeCtx, &projectID, serverID, action, strings.TrimSpace(actor), truncateDetail(mustJSON(detail)))
 }
 
 func (s *Server) callServerMethod(ctx context.Context, server models.MCPServer, method string, params any) (json.RawMessage, error) {
 	projectID := server.ProjectID
 	serverID := server.ID
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
 	requestTransport := server.Transport
+	s.traceRPC(ctx, &serverID, "mcp_upstream_request", method, "started", time.Time{}, 0, -1)
+	stage := "initialize"
 	startedAt := time.Now()
 	var requestBytes int64
 	var responseBytes int64
 	var callErr error
 	defer func() {
+		outcome := rpcOutcome(callErr)
+		if callErr != nil && stage == "initialize" {
+			outcome = "initialize_" + outcome
+		}
+		s.traceRPC(ctx, &serverID, "mcp_upstream_result", method, outcome, startedAt, responseBytes, -1)
+		if errors.Is(callErr, context.DeadlineExceeded) && parent.Err() == nil {
+			s.markRPCTimeout(ctx, serverID, method)
+		}
+		var metricErr error
+		if callErr != nil {
+			metricErr = errors.New(outcome)
+		}
 		s.recordPerformanceMetric(
 			ctx,
 			&projectID,
@@ -521,7 +541,7 @@ func (s *Server) callServerMethod(ctx context.Context, server models.MCPServer, 
 			requestBytes,
 			responseBytes,
 			startedAt,
-			callErr,
+			metricErr,
 		)
 	}()
 
@@ -531,6 +551,7 @@ func (s *Server) callServerMethod(ctx context.Context, server models.MCPServer, 
 		return nil, err
 	}
 
+	stage = "request"
 	requestID := fmt.Sprintf("mcpbox-project-%d", time.Now().UnixNano())
 	request := map[string]any{
 		"jsonrpc": "2.0",
@@ -586,6 +607,8 @@ func (s *Server) ensureServerInitialized(ctx context.Context, server models.MCPS
 	s.oauthMu.RLock()
 	initialized := s.initializedServers[server.ID]
 	s.oauthMu.RUnlock()
+	ctx, cancel := context.WithTimeout(ctx, rpcDiscoveryTimeout)
+	defer cancel()
 
 	if server.Transport == models.ServerTransportHTTPStream {
 		var err error
@@ -701,6 +724,9 @@ func (s *Server) callHTTPServerMethod(ctx context.Context, server models.MCPServ
 	defer response.Body.Close()
 
 	body, err := mcphttp.ReadResponse(response, payload)
+	if err != nil && ctx.Err() == nil && (response.StatusCode < 200 || response.StatusCode >= 300) {
+		return nil, int64(len(body)), rpcHTTPError(response.StatusCode)
+	}
 	if err != nil {
 		return nil, int64(len(body)), err
 	}
@@ -727,10 +753,6 @@ func (s *Server) callHTTPServerMethod(ctx context.Context, server models.MCPServ
 func (s *Server) aggregateTools(ctx context.Context, servers []models.MCPServer, reserveCLI bool) ([]aggregateTool, error) {
 	tools := make([]aggregateTool, 0)
 	for _, server := range servers {
-		server, err := s.ensureServerInitialized(ctx, server)
-		if err != nil {
-			return nil, err
-		}
 		var result listToolsResult
 		if err := s.fetchServerList(ctx, server, "tools/list", &result); err != nil {
 			return nil, err
@@ -917,7 +939,11 @@ func (s *Server) callProjectKnowledgeTool(ctx context.Context, project models.Pr
 		text = strings.Join(textParts, "\n\n")
 	}
 
-	s.logAudit(ctx, &project.ID, nil, "tool_call_project_knowledge_search", "mcp-client", mustJSON(map[string]any{
+	actor := "mcp-client"
+	if trace, ok := ctx.Value(rpcTraceKey{}).(rpcTrace); ok {
+		actor = trace.actor
+	}
+	s.logAudit(ctx, &project.ID, nil, "tool_call_project_knowledge_search", actor, mustJSON(map[string]any{
 		"tool":        projectKnowledgeSearchToolName,
 		"query":       truncateDetail(query),
 		"collections": collectionIDs(targets),
@@ -949,10 +975,6 @@ func collectionIDs(collections []models.RAGCollection) []string {
 func (s *Server) aggregateResources(ctx context.Context, servers []models.MCPServer) ([]aggregateResource, error) {
 	resources := make([]aggregateResource, 0)
 	for _, server := range servers {
-		server, err := s.ensureServerInitialized(ctx, server)
-		if err != nil {
-			return nil, err
-		}
 		var result listResourcesResult
 		if err := s.fetchServerList(ctx, server, "resources/list", &result); err != nil {
 			if isIgnorableAggregateListError(err) {
@@ -972,10 +994,6 @@ func (s *Server) aggregateResources(ctx context.Context, servers []models.MCPSer
 func (s *Server) aggregatePrompts(ctx context.Context, servers []models.MCPServer) ([]aggregatePrompt, error) {
 	prompts := make([]aggregatePrompt, 0)
 	for _, server := range servers {
-		server, err := s.ensureServerInitialized(ctx, server)
-		if err != nil {
-			return nil, err
-		}
 		var result listPromptsResult
 		if err := s.fetchServerList(ctx, server, "prompts/list", &result); err != nil {
 			if isIgnorableAggregateListError(err) {
@@ -1013,7 +1031,15 @@ func isIgnorableAggregateListError(err error) bool {
 	return false
 }
 
-func (s *Server) fetchServerList(ctx context.Context, server models.MCPServer, method string, result any) error {
+func (s *Server) fetchServerList(ctx context.Context, server models.MCPServer, method string, result any) (err error) {
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, rpcDiscoveryTimeout)
+	defer func() {
+		if errors.Is(err, context.DeadlineExceeded) && parent.Err() == nil {
+			s.markRPCTimeout(ctx, server.ID, method)
+		}
+	}()
+	defer cancel()
 	cursor := ""
 	switch method {
 	case "tools/list":

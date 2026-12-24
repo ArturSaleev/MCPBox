@@ -45,3 +45,14 @@ Send the product version, operating system, time of the error, relevant log entr
 Set a valid `MCPBOX_PUBLIC_MCP_URL` in the running service environment and restart MCPBox. Use an HTTPS origin without a project path. The UI uses the backend-provided preferred URL; it does not infer the MCP address from the admin panel's HTTPS port.
 
 Check that your proxy preserves `/mcp/`, `/.well-known/`, and `/oauth/` and forwards all three to the MCP listener. With separate listeners, OAuth discovery on the admin port returns 404 by design. See [public URL configuration](configuration.md).
+
+## Claude or another client cannot list tools
+
+In the project log, find `mcp_request` and match events by `request_id`. Each upstream operation has an `mcp_upstream_request` and an `mcp_upstream_result`. The final `mcp_result` reports the outcome inside MCPBox, elapsed milliseconds, response bytes and the item count for successful lists. It does not confirm delivery to the client.
+
+- `unsupported` is acceptable for optional resources or prompts. Check the final list.
+- `canceled` means the request was canceled. Check the client and proxy timeouts.
+- `timeout` indicates an expired deadline. Each server has 10 seconds for all pages of a list. Initialization takes at most 10 seconds within the remaining budget. Individual upstream tool calls have a two-minute limit. A local timeout marks the server as `failed`. Check its health, restart the process if necessary and run another health check. A tool may have performed its action even if the client disconnected.
+- `http_503` and similar codes refer to the upstream HTTP response. An `initialize_` prefix identifies a connection setup failure.
+
+New failed metrics record `success=false`. For older records also check `error_detail`. Upstream tool audit events now omit arguments and resource read events omit URIs. Historical events may still contain these values.

@@ -16,6 +16,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 
 type OAuthClient = {
   id: number;
+  client_id: string;
+  claude: boolean;
   name: string;
   is_enabled: boolean;
   created_at: string;
@@ -38,6 +40,7 @@ export function ProjectOAuthClientsDialog({
   const [busyClientId, setBusyClientId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
+  const [claude, setClaude] = useState(false);
   const [redirectURI, setRedirectURI] = useState('');
   const [revealedToken, setRevealedToken] = useState('');
   const [revealedClientName, setRevealedClientName] = useState('');
@@ -77,7 +80,7 @@ export function ProjectOAuthClientsDialog({
         messages.requestFailed,
         {
           method: 'POST',
-          body: JSON.stringify({ name, redirect_uri: redirectURI }),
+          body: JSON.stringify({ name, redirect_uri: claude ? 'https://claude.ai/api/mcp/auth_callback' : redirectURI }),
         },
       );
       setName('');
@@ -174,13 +177,22 @@ export function ProjectOAuthClientsDialog({
         <TooltipContent>{labels.oauthClients}</TooltipContent>
       </Tooltip>
 
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{labels.oauthClients}</DialogTitle>
           <DialogDescription>{labels.oauthClientsDescription}</DialogDescription>
         </DialogHeader>
 
         <form className="grid gap-3 rounded-xl border border-border bg-background p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] md:items-end" onSubmit={createClient}>
+          <div className="flex gap-1 rounded-lg bg-muted p-1 md:col-span-3 md:w-fit">
+            {[false, true].map((isClaude) => (
+              <button key={String(isClaude)} type="button" aria-pressed={claude === isClaude}
+                onClick={() => { setClaude(isClaude); setError(null); }}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium ${claude === isClaude ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+                {isClaude ? 'Claude' : labels.otherOAuth}
+              </button>
+            ))}
+          </div>
           <label className="block space-y-2">
             <span className="text-sm font-medium">{labels.clientName}</span>
             <input
@@ -188,9 +200,10 @@ export function ProjectOAuthClientsDialog({
               value={name}
               onChange={(event) => setName(event.target.value)}
               className="h-10 w-full rounded-md border border-border bg-input-background px-3 text-sm outline-none focus:border-electric-blue"
-              placeholder="chatgpt-user-1"
+              placeholder={claude ? "Anna" : "chatgpt-user-1"}
             />
           </label>
+          {claude ? <p className="text-sm leading-5 text-muted-foreground">{labels.claudeSetup}</p> : (
           <label className="block space-y-2">
             <span className="text-sm font-medium">{labels.oauthCallbackURL}</span>
             <input
@@ -201,7 +214,7 @@ export function ProjectOAuthClientsDialog({
               className="h-10 w-full rounded-md border border-border bg-input-background px-3 text-sm outline-none focus:border-electric-blue"
               placeholder="https://chatgpt.com/connector/oauth/..."
             />
-          </label>
+          </label>)}
           <button
             type="submit"
             disabled={creating}
@@ -210,7 +223,7 @@ export function ProjectOAuthClientsDialog({
             {creating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             {labels.addOAuthClient}
           </button>
-          <p className="text-xs text-muted-foreground md:col-span-3">{labels.callbackStoredHidden}</p>
+          {!claude && <p className="text-xs text-muted-foreground md:col-span-3">{labels.callbackStoredHidden}</p>}
         </form>
 
         {error ? (
@@ -220,7 +233,7 @@ export function ProjectOAuthClientsDialog({
         {revealedToken ? (
           <div className="rounded-xl border border-electric-blue/30 bg-brand-solid/5 p-4">
             <div className="mb-2 flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">{revealedClientName}</span>
+              <span className="text-sm font-medium">{revealedClientName} · Client Secret</span>
               <button type="button" onClick={() => { setRevealedToken(''); setRevealedClientName(''); }} aria-label={labels.hideToken}>
                 <EyeOff className="h-4 w-4" />
               </button>
@@ -259,7 +272,15 @@ export function ProjectOAuthClientsDialog({
                 const busy = busyClientId === client.id;
                 return (
                   <tr key={client.id} className="border-b border-border last:border-b-0">
-                    <td className="px-4 py-3 font-medium">{client.name}</td>
+                    <td className="px-4 py-3 font-medium">
+                      <div className="break-all">{client.name}</div>
+                      {client.claude && (
+                        <button type="button" title="Copy Client ID" onClick={() => void navigator.clipboard.writeText(client.client_id)}
+                          className="mt-1 inline-flex items-center gap-1.5 text-xs text-electric-blue">
+                          Claude · Client ID <code>{client.client_id}</code><Copy className="h-3 w-3" />
+                        </button>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`rounded-full border px-2 py-1 text-xs ${client.is_enabled ? 'border-status-running/30 bg-status-running/10 text-status-running' : 'border-border bg-muted text-muted-foreground'}`}>
                         {client.is_enabled ? labels.enabled : labels.disabled}

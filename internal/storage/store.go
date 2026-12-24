@@ -991,7 +991,12 @@ func (s *Store) DeleteAuditLogs(ctx context.Context, projectID *uint) (int64, er
 }
 
 func (s *Store) CreatePerformanceMetric(ctx context.Context, metric *models.PerformanceMetric) error {
-	return s.db.WithContext(ctx).Create(metric).Error
+	// A struct insert replaces false with the GORM default true.
+	return s.db.WithContext(ctx).Model(&models.PerformanceMetric{}).Create(map[string]any{
+		"project_id": metric.ProjectID, "server_id": metric.ServerID, "transport": metric.Transport, "operation": metric.Operation,
+		"request_bytes": metric.RequestBytes, "response_bytes": metric.ResponseBytes, "latency_ms": metric.LatencyMS,
+		"success": metric.Success, "error_detail": metric.ErrorDetail, "created_at": time.Now().UTC(),
+	}).Error
 }
 
 func (s *Store) CreateInstalledPackage(ctx context.Context, pkg *models.InstalledPackage) error {

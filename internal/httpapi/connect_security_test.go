@@ -141,6 +141,35 @@ func TestConnectProjectCredentialSessionAndCapabilityIsolation(t *testing.T) {
 			t.Fatalf("cross-project bearer accepted via %s", prefix)
 		}
 	}
+	claude := &models.ProjectOAuthClient{ProjectID: a.ID, Name: "Anna", RedirectURI: models.ClaudeCallback}
+	if err := store.CreateProjectOAuthClient(ctx, claude); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(path, claude.Token, "tools/call", map[string]any{"name": "alpha_tool"}); rec.Code != 200 {
+		t.Fatal(rec.Code)
+	}
+	entries, err := store.ListAuditLogs(ctx, &a.ID, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundCall := false
+	for _, entry := range entries {
+		if entry.Actor != claude.Name || !strings.Contains(entry.Detail, "oauth_client_id") {
+			t.Fatalf("wrong actor for %s: %s", entry.Action, entry.Actor)
+		}
+		if entry.Action == "mcp_tools_call" && strings.Contains(entry.Detail, "alpha_tool") {
+			foundCall = true
+		}
+	}
+	if !foundCall {
+		t.Fatal("missing named tool call")
+	}
+	if err := store.SetProjectOAuthClientEnabled(ctx, a.ID, claude.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if call(path, claude.Token, "tools/list", nil).Code != 401 || call(path, oa.Token, "tools/list", nil).Code != 200 {
+		t.Fatal("revocation was not isolated")
+	}
 	if err := store.SetProjectOAuthClientEnabled(ctx, a.ID, oa.ID, false); err != nil {
 		t.Fatal(err)
 	}

@@ -178,6 +178,8 @@ export type Dictionary = {
     oauthClients: string;
     addOAuthClient: string;
     oauthClientsDescription: string;
+    claudeSetup: string;
+    otherOAuth: string;
     clientName: string;
     createdAt: string;
     noOAuthClients: string;
@@ -515,7 +517,9 @@ export const dictionaries: Record<Language, Dictionary> = {
       copyToken: 'Copy token',
       oauthClients: 'OAuth connections',
       addOAuthClient: 'Add connection',
-      oauthClientsDescription: 'Create a separate OAuth connection for each ChatGPT user or client.',
+      oauthClientsDescription: 'Use a separate connection for each person. The name identifies their activity in Logs.',
+      claudeSetup: 'In Claude, choose OAuth → Your own OAuth client. Copy the Client ID from the table and use the token shown by the eye button as the Client Secret.',
+      otherOAuth: 'ChatGPT / Other',
       clientName: 'Client name',
       createdAt: 'Created',
       noOAuthClients: 'No OAuth connections yet.',
@@ -882,7 +886,9 @@ export const dictionaries: Record<Language, Dictionary> = {
       copyToken: 'Скопировать токен',
       oauthClients: 'OAuth-подключения',
       addOAuthClient: 'Добавить подключение',
-      oauthClientsDescription: 'Создавайте отдельное OAuth-подключение для каждого пользователя или клиента ChatGPT.',
+      oauthClientsDescription: 'Создайте отдельное подключение для каждого человека. Его имя будет видно в журнале действий.',
+      claudeSetup: 'В Claude выберите OAuth → Your own OAuth client. Скопируйте Client ID из таблицы. Для Client Secret нажмите на значок глаза и скопируйте персональный токен.',
+      otherOAuth: 'ChatGPT / Другие',
       clientName: 'Имя клиента',
       createdAt: 'Создано',
       noOAuthClients: 'OAuth-подключений пока нет.',
