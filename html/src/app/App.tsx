@@ -4164,6 +4164,7 @@ export default function App() {
               launchProjectLMStudio={launchProjectLMStudio}
               launchingLMStudioProjectId={launchingLMStudioProjectId}
               OllamaIcon={OllamaIcon}
+              refreshConnections={loadProjects}
               alternativeConnectURLs={alternativeConnectURLs}
               oauthClientManagementEnabled={isProEdition}
               copyConnectURL={copyConnectURL}

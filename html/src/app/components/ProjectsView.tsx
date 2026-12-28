@@ -81,6 +81,8 @@ type ProjectStatus = {
   llama_cpp_model_name: string;
   connection_ready: boolean;
   connect_url: string;
+  connection_kinds?: Record<string, string>;
+  funnel_status?: 'on' | 'off' | 'unknown';
   servers: ServerStatus[];
   rag_collections: RAGCollection[];
   installed_integrations: Array<{ catalog_item_id: string }>;
@@ -224,6 +226,7 @@ type ProjectsViewProps = {
   launchProjectLMStudio: (projectId: number) => void | Promise<void>;
   launchingLMStudioProjectId: number | null;
   OllamaIcon: (props: { className?: string }) => JSX.Element;
+  refreshConnections: () => Promise<void>;
   alternativeConnectURLs: string[];
   oauthClientManagementEnabled: boolean;
   copyConnectURL: (url?: string) => void | Promise<void>;
@@ -354,6 +357,7 @@ export function ProjectsView({
   launchProjectLMStudio,
   launchingLMStudioProjectId,
   OllamaIcon,
+  refreshConnections,
   alternativeConnectURLs,
   oauthClientManagementEnabled,
   copyConnectURL,
@@ -480,6 +484,7 @@ export function ProjectsView({
         launchProjectLMStudio={launchProjectLMStudio}
         launchingLMStudioProjectId={launchingLMStudioProjectId}
         OllamaIcon={OllamaIcon}
+        refreshConnections={refreshConnections}
         alternativeConnectURLs={alternativeConnectURLs}
         oauthClientManagementEnabled={oauthClientManagementEnabled}
         copyConnectURL={copyConnectURL}

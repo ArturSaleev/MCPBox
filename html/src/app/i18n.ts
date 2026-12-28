@@ -328,7 +328,14 @@ export type Dictionary = {
     mcpToolReadyIntro: string;
     mcpToolReadyOutro: string;
     otherConnectionOptions: string;
-    otherConnectionOptionsDescription: string;
+    funnelPublic: string;
+    funnelActive: string;
+    funnelHint: string;
+    funnelOff: string;
+    funnelUnknown: string;
+    tailnetPrivate: string;
+    localDevice: string;
+    localNetwork: string;
     duplicateProjectDescription: string;
     duplicateProjectNamePlaceholder: string;
     manageToolsDescription: string;
@@ -705,8 +712,14 @@ export const dictionaries: Record<Language, Dictionary> = {
       mcpToolReadyOutro:
         '. Any model connected through the project endpoint can call it to search across all connected knowledge bases.',
       otherConnectionOptions: 'Other connection options',
-      otherConnectionOptionsDescription:
-        'Use these addresses for LAN access, legacy token-in-URL clients, or when the default local URL is not the one you need.',
+      funnelPublic: 'Internet · Tailscale Funnel',
+      funnelActive: 'Active',
+      funnelHint: 'Use this HTTPS address for ChatGPT, Claude and other cloud clients.',
+      funnelOff: 'Tailscale Funnel is not configured for this MCP endpoint.',
+      funnelUnknown: 'Could not determine Tailscale Funnel status.',
+      tailnetPrivate: 'Private network · Tailscale',
+      localDevice: 'This device',
+      localNetwork: 'Local network',
       duplicateProjectDescription:
         'Create a full copy of this project with a new name, token, servers, integrations, package links, and connected knowledge bases.',
       duplicateProjectNamePlaceholder: 'Client Workspace Copy',
@@ -1089,8 +1102,14 @@ export const dictionaries: Record<Language, Dictionary> = {
       mcpToolReadyOutro:
         '. Любая модель, подключенная через endpoint проекта, может вызывать его для поиска по всем подключенным базам знаний.',
       otherConnectionOptions: 'Другие варианты подключения',
-      otherConnectionOptionsDescription:
-        'Используйте эти адреса для подключения по локальной сети, для legacy-клиентов с токеном в URL или если нужен не основной локальный URL.',
+      funnelPublic: 'Интернет · Tailscale Funnel',
+      funnelActive: 'Активен',
+      funnelHint: 'Используйте этот HTTPS-адрес для ChatGPT, Claude и других облачных клиентов.',
+      funnelOff: 'Tailscale Funnel не настроен для этой точки подключения MCP.',
+      funnelUnknown: 'Не удалось определить состояние Tailscale Funnel.',
+      tailnetPrivate: 'Частная сеть · Tailscale',
+      localDevice: 'На этом устройстве',
+      localNetwork: 'Локальная сеть',
       duplicateProjectDescription:
         'Создать полную копию этого проекта с новым именем, token, серверами, интеграциями, package links и подключёнными базами знаний.',
       duplicateProjectNamePlaceholder: 'Копия Client Workspace',

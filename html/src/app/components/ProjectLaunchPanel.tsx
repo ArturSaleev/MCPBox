@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { AlertCircle, Bot, CheckCircle2, Copy, Eye, EyeOff, Info, LoaderCircle, Play, RefreshCw } from 'lucide-react';
+import { AlertCircle, Bot, CheckCircle2, Copy, Globe, Lock, Monitor, Network, Eye, EyeOff, Info, LoaderCircle, Play, RefreshCw } from 'lucide-react';
 
 import { dictionaries } from '../i18n';
 import { ProjectActionsPanel } from './ProjectActionsPanel';
@@ -36,6 +36,8 @@ type ProjectLaunchPanelProps = {
     llama_cpp_model_name: string;
     connection_ready: boolean;
     connect_url: string;
+    connection_kinds?: Record<string, string>;
+    funnel_status?: 'on' | 'off' | 'unknown';
     servers: Array<{ status: string }>;
     rag_collections: Array<unknown>;
     prompt: string;
@@ -77,6 +79,7 @@ type ProjectLaunchPanelProps = {
   launchProjectLMStudio: (projectId: number) => void | Promise<void>;
   launchingLMStudioProjectId: number | null;
   OllamaIcon: (props: { className?: string }) => JSX.Element;
+  refreshConnections: () => Promise<void>;
   alternativeConnectURLs: string[];
   oauthClientManagementEnabled: boolean;
   copyConnectURL: (url?: string) => void | Promise<void>;
@@ -120,6 +123,7 @@ export function ProjectLaunchPanel({
   launchProjectLMStudio,
   launchingLMStudioProjectId,
   OllamaIcon,
+  refreshConnections,
   alternativeConnectURLs,
   oauthClientManagementEnabled,
   copyConnectURL,
@@ -134,6 +138,16 @@ export function ProjectLaunchPanel({
   const projectRecord = selectedProject as unknown as Record<string, unknown>;
   const endpointSecretEnabled = Boolean(projectRecord['bearer' + '_auth_enabled']);
   const endpointSecret = String(projectRecord['bearer' + '_token'] ?? '');
+
+  const kinds = selectedProject.connection_kinds ?? {};
+  const funnel = selectedProject.funnel_status;
+  const addresses = [...new Set([selectedProject.connect_url, ...alternativeConnectURLs])].filter(Boolean);
+  const groups = [
+    { kind: 'funnel', title: messages.funnelPublic, Icon: Globe },
+    { kind: 'tailnet', title: messages.tailnetPrivate, Icon: Lock },
+    { kind: 'local', title: messages.localDevice, Icon: Monitor },
+    { kind: 'lan', title: messages.localNetwork, Icon: Network },
+  ];
 
   const hasSavedLlamaCppModel =
     selectedLlamaCppModelPath.trim() !== '' ||
@@ -468,7 +482,7 @@ export function ProjectLaunchPanel({
                 />
               ) : null}
 
-              <Dialog>
+              <Dialog onOpenChange={(open) => { if (open) void refreshConnections(); }}>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <DialogTrigger asChild>
@@ -483,7 +497,7 @@ export function ProjectLaunchPanel({
                   </TooltipTrigger>
                   <TooltipContent>{messages.otherConnectionOptions}</TooltipContent>
                 </Tooltip>
-                <DialogContent className="sm:max-w-2xl">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                   <DialogHeader>
                     <DialogTitle>{labels.connectionEndpoint}</DialogTitle>
                     <DialogDescription>{messages.connectionDescription}</DialogDescription>
@@ -536,29 +550,38 @@ export function ProjectLaunchPanel({
                       </div>
                     ) : null}
 
-                    {alternativeConnectURLs.length > 0 ? (
-                      <div className="rounded-xl border border-border bg-background p-4">
-                        <div className="text-sm font-medium">{messages.otherConnectionOptions}</div>
-                        <div className="mt-3">
-                          <p className="text-sm text-muted-foreground">
-                            {messages.otherConnectionOptionsDescription}
-                          </p>
-                          <div className="mt-3 space-y-2">
-                            {alternativeConnectURLs.map((url) => (
-                              <button
-                                type="button"
-                                key={url}
-                                onClick={() => void copyConnectURL(url)}
-                                aria-label={labels.copyUrl}
-                                className="block w-full overflow-x-auto rounded-lg border border-border bg-card px-3 py-2 text-left text-xs text-electric-blue transition-colors hover:bg-accent"
-                              >
-                                <code>{url}</code>
+                    <div className="min-w-0 space-y-4">
+                      {funnel && funnel !== 'on' && (
+                        <p className="text-sm text-muted-foreground">
+                          {funnel === 'off' ? messages.funnelOff : messages.funnelUnknown}
+                        </p>
+                      )}
+                      {groups.map(({ kind, title, Icon }) => {
+                        const urls = addresses.filter((url) => kinds[url] === kind);
+                        if (!urls.length) return null;
+                        return (
+                          <section key={kind} className="min-w-0 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                              <Icon className="h-4 w-4" />{title}
+                              {kind === 'funnel' && (
+                                <span className="rounded-full bg-emerald-500/10 px-2 py-1 text-xs text-success">
+                                  {messages.funnelActive}
+                                </span>
+                              )}
+                            </div>
+                            {kind === 'funnel' && <p className="text-xs text-muted-foreground">{messages.funnelHint}</p>}
+                            {urls.map((url) => (
+                              <button key={url} type="button" onClick={() => void copyConnectURL(url)}
+                                aria-label={`${labels.copyUrl} · ${title}`}
+                                className="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left text-xs text-electric-blue transition-colors hover:bg-accent">
+                                <code className="min-w-0 break-all">{url}</code>
+                                <Copy className="h-4 w-4 shrink-0" />
                               </button>
                             ))}
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
+                          </section>
+                        );
+                      })}
+                    </div>
                   </div>
                 </DialogContent>
               </Dialog>

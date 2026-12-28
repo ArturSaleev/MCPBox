@@ -22,6 +22,8 @@ export type ProjectStatus = {
   llama_cpp_model_path: string;
   llama_cpp_model_name: string;
   connect_url: string;
+  connection_kinds?: Record<string, string>;
+  funnel_status?: 'on' | 'off' | 'unknown';
   connect_urls: string[];
   connection_ready: boolean;
   servers: ServerStatus[];

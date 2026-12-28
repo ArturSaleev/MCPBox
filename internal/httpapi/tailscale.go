@@ -18,8 +18,9 @@ const tailscaleSnapshotTTL = 5 * time.Second
 type tailscaleStatusPayload struct {
 	BackendState string `json:"BackendState"`
 	Self         struct {
-		DNSName string `json:"DNSName"`
-		Online  bool   `json:"Online"`
+		TailscaleIPs []string `json:"TailscaleIPs"`
+		DNSName      string   `json:"DNSName"`
+		Online       bool     `json:"Online"`
 	} `json:"Self"`
 }
 
@@ -37,13 +38,17 @@ type tailscaleServeWeb struct {
 }
 
 type tailscaleServeConfig struct {
-	TCP      map[string]tailscaleServeTCP    `json:"TCP"`
-	Web      map[string]tailscaleServeWeb    `json:"Web"`
-	Services map[string]tailscaleServeConfig `json:"Services"`
+	Foreground  map[string]tailscaleServeConfig `json:"Foreground"`
+	AllowFunnel map[string]bool                 `json:"AllowFunnel"`
+	TCP         map[string]tailscaleServeTCP    `json:"TCP"`
+	Web         map[string]tailscaleServeWeb    `json:"Web"`
+	Services    map[string]tailscaleServeConfig `json:"Services"`
 }
 
 type tailscaleSnapshot struct {
 	online     bool
+	serveKnown bool
+	ips        []string
 	dnsName    string
 	serve      tailscaleServeConfig
 	discovered time.Time
@@ -52,20 +57,6 @@ type tailscaleSnapshot struct {
 var tailscaleCache struct {
 	sync.Mutex
 	snapshot tailscaleSnapshot
-}
-
-func tailscaleConnectionURLs(connectPort, requestPath string) []string {
-	snapshot := cachedTailscaleSnapshot()
-	if !snapshot.online {
-		return nil
-	}
-
-	urls := serveConnectionURLs(snapshot.serve, connectPort, requestPath)
-	if snapshot.dnsName != "" && connectPort != "" {
-		urls = append(urls, "http://"+net.JoinHostPort(snapshot.dnsName, connectPort)+requestPath)
-	}
-
-	return dedupeNonEmptyStrings(urls)
 }
 
 func cachedTailscaleSnapshot() tailscaleSnapshot {
@@ -97,7 +88,8 @@ func discoverTailscaleSnapshot() tailscaleSnapshot {
 
 	snapshot.online = true
 	snapshot.dnsName = strings.TrimSuffix(strings.TrimSpace(status.Self.DNSName), ".")
-	_ = runTailscaleJSON(executable, &snapshot.serve, "serve", "status", "--json")
+	snapshot.ips = status.Self.TailscaleIPs
+	snapshot.serveKnown = runTailscaleJSON(executable, &snapshot.serve, "serve", "status", "--json")
 	return snapshot
 }
 
@@ -124,23 +116,16 @@ func runTailscaleJSON(executable string, target any, args ...string) bool {
 	return json.Unmarshal(output, target) == nil
 }
 
-func serveConnectionURLs(config tailscaleServeConfig, connectPort, requestPath string) []string {
-	urls := serveConfigConnectionURLs(config, connectPort, requestPath)
-	for _, service := range config.Services {
-		urls = append(urls, serveConfigConnectionURLs(service, connectPort, requestPath)...)
+func (config tailscaleServeConfig) collectRoutes(routes map[string]string, bindHost, connectPort, requestPath string) {
+	for _, nested := range []map[string]tailscaleServeConfig{config.Services, config.Foreground} {
+		for _, child := range nested {
+			child.collectRoutes(routes, bindHost, connectPort, requestPath)
+		}
 	}
-	urls = dedupeNonEmptyStrings(urls)
-	slices.Sort(urls)
-	return urls
-}
-
-func serveConfigConnectionURLs(config tailscaleServeConfig, connectPort, requestPath string) []string {
-	urls := make([]string, 0, len(config.Web))
 	for listener, web := range config.Web {
-		if !serveWebTargetsPort(web, connectPort, requestPath) {
+		if !serveWebTargetsPort(web, bindHost, connectPort, requestPath) {
 			continue
 		}
-
 		host, listenerPort := splitHostPort(listener)
 		if host == "" {
 			continue
@@ -157,12 +142,18 @@ func serveConfigConnectionURLs(config tailscaleServeConfig, connectPort, request
 		if listenerPort != "" && !isDefaultURLPort(scheme, listenerPort) {
 			authority = net.JoinHostPort(host, listenerPort)
 		}
-		urls = append(urls, scheme+"://"+authority+requestPath)
+		target := scheme + "://" + authority + requestPath
+		if config.AllowFunnel[listener] && scheme == "https" {
+			routes[target] = "funnel"
+		} else if routes[target] == "" {
+			routes[target] = "tailnet"
+		}
 	}
-	return urls
 }
 
-func serveWebTargetsPort(web tailscaleServeWeb, connectPort, requestPath string) bool {
+func serveWebTargetsPort(web tailscaleServeWeb, bindHost, connectPort, requestPath string) bool {
+	// A narrower mount overrides the root handler, even when it targets another app.
+	best, proxy := -1, ""
 	for mountPath, handler := range web.Handlers {
 		mountPath = strings.TrimSpace(mountPath)
 		if mountPath == "" {
@@ -171,14 +162,14 @@ func serveWebTargetsPort(web tailscaleServeWeb, connectPort, requestPath string)
 		if mountPath != "/" && requestPath != mountPath && !strings.HasPrefix(requestPath, strings.TrimSuffix(mountPath, "/")+"/") {
 			continue
 		}
-		if proxyTargetsPort(handler.Proxy, connectPort) {
-			return true
+		if len(mountPath) > best {
+			best, proxy = len(mountPath), handler.Proxy
 		}
 	}
-	return false
+	return proxyTargetsPort(proxy, bindHost, connectPort)
 }
 
-func proxyTargetsPort(rawProxy, connectPort string) bool {
+func proxyTargetsPort(rawProxy, bindHost, connectPort string) bool {
 	rawProxy = strings.TrimSpace(rawProxy)
 	if rawProxy == "" || connectPort == "" {
 		return false
@@ -188,7 +179,14 @@ func proxyTargetsPort(rawProxy, connectPort string) bool {
 	}
 
 	parsed, err := url.Parse(rawProxy)
-	if err != nil {
+	if err != nil || parsed.User != nil || (parsed.Scheme != "http" && parsed.Scheme != "https" && parsed.Scheme != "https+insecure") {
+		return false
+	}
+	target := parsed.Hostname()
+	if !loopbackHost(target) && target != bindHost {
+		return false
+	}
+	if !isWildcardHost(bindHost) && target != bindHost && !(loopbackHost(bindHost) && loopbackHost(target) && (target == "localhost" || bindHost == "localhost")) {
 		return false
 	}
 	port := parsed.Port()
@@ -204,4 +202,12 @@ func proxyTargetsPort(rawProxy, connectPort string) bool {
 
 func isDefaultURLPort(scheme, port string) bool {
 	return (scheme == "https" && port == "443") || (scheme == "http" && port == "80")
+}
+
+func loopbackHost(host string) bool {
+	return strings.EqualFold(host, "localhost") || net.ParseIP(strings.Trim(host, "[]")).IsLoopback()
+}
+
+func (snapshot tailscaleSnapshot) directHost(host string) bool {
+	return snapshot.online && (slices.Contains(snapshot.ips, host) || (snapshot.dnsName != "" && strings.EqualFold(snapshot.dnsName, host)))
 }

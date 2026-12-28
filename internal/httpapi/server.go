@@ -324,6 +324,8 @@ type projectStatusResponse struct {
 	LlamaCppModelPath           string                         `json:"llama_cpp_model_path"`
 	LlamaCppModelName           string                         `json:"llama_cpp_model_name"`
 	ConnectURL                  string                         `json:"connect_url"`
+	ConnectionKinds             map[string]string              `json:"connection_kinds,omitempty"`
+	FunnelStatus                string                         `json:"funnel_status,omitempty"`
 	ConnectURLs                 []string                       `json:"connect_urls"`
 	ConnectionReady             bool                           `json:"connection_ready"`
 	Servers                     []serverStatusRecord           `json:"servers"`
@@ -1709,7 +1711,7 @@ func (s *Server) handleUI() http.Handler {
 }
 
 func (s *Server) projectStatus(r *http.Request, project models.Project) projectStatusResponse {
-	connectURLs := s.connectURLs(r, project.Token)
+	connectURLs, kinds, funnel := s.connectionOptions(r, project.Token, cachedTailscaleSnapshot())
 	response := projectStatusResponse{
 		ProjectID:                   project.ID,
 		Name:                        project.Name,
@@ -1725,6 +1727,8 @@ func (s *Server) projectStatus(r *http.Request, project models.Project) projectS
 		LlamaCppModelName:           project.LlamaCppModelName,
 		ConnectURL:                  firstOrEmpty(connectURLs),
 		ConnectURLs:                 connectURLs,
+		ConnectionKinds:             kinds,
+		FunnelStatus:                funnel,
 		ConnectionReady:             s.projectConnectionReady(project),
 		Servers:                     make([]serverStatusRecord, 0, len(project.Servers)),
 		RAGCollections:              make([]ragCollectionResponse, 0, len(project.RAGCollections)),
@@ -2033,6 +2037,20 @@ func (s *Server) connectURL(r *http.Request, token string) string {
 }
 
 func (s *Server) connectURLs(r *http.Request, token string) []string {
+	urls, _, _ := s.connectionOptions(r, token, cachedTailscaleSnapshot())
+	return urls
+}
+
+func (s *Server) connectionOptions(r *http.Request, token string, snapshot tailscaleSnapshot) ([]string, map[string]string, string) {
+	kinds := map[string]string{}
+	funnel := ""
+	if snapshot.online {
+		funnel = "unknown"
+		if snapshot.serveKnown {
+			funnel = "off"
+		}
+	}
+
 	scheme, host, port := requestAddressParts(r)
 	if strings.TrimSpace(s.connectHost) != "" && !isWildcardHost(s.connectHost) {
 		host = strings.TrimSpace(s.connectHost)
@@ -2065,44 +2083,64 @@ func (s *Server) connectURLs(r *http.Request, token string) []string {
 			return
 		}
 		seen[target] = struct{}{}
+		if snapshot.directHost(candidateHost) {
+			kinds[target] = "tailnet"
+		} else if loopbackHost(candidateHost) {
+			kinds[target] = "local"
+		} else {
+			kinds[target] = "lan"
+		}
 		urls = append(urls, target)
 	}
 
-	appendForPath := func(requestPath string) {
-		appendCandidate(host, requestPath)
-		appendCandidate("127.0.0.1", requestPath)
+	requestPath := "/mcp/" + token
+	bind := strings.TrimSpace(s.connectHost)
+	appendCandidate(host, requestPath)
+	if isWildcardHost(bind) || loopbackHost(bind) {
+		if bind != "::1" {
+			appendCandidate("127.0.0.1", requestPath)
+		}
 		appendCandidate("localhost", requestPath)
-
+	}
+	if isWildcardHost(bind) {
 		if hostname, err := os.Hostname(); err == nil {
 			appendCandidate(hostname, requestPath)
 		}
-
-		interfaceHosts := make([]string, 0, 8)
-		for _, iface := range networkIPv4Hosts() {
-			interfaceHosts = append(interfaceHosts, iface)
-		}
-		slices.Sort(interfaceHosts)
-		for _, iface := range interfaceHosts {
+		hosts := networkIPv4Hosts()
+		slices.Sort(hosts)
+		for _, iface := range hosts {
 			appendCandidate(iface, requestPath)
 		}
-
-		for _, tailscaleURL := range tailscaleConnectionURLs(port, requestPath) {
-			if _, ok := seen[tailscaleURL]; ok {
-				continue
+	}
+	if snapshot.online {
+		if snapshot.dnsName != "" && (isWildcardHost(bind) || snapshot.directHost(bind)) {
+			appendCandidate(snapshot.dnsName, requestPath)
+		}
+		routes := map[string]string{}
+		if snapshot.serveKnown {
+			snapshot.serve.collectRoutes(routes, bind, port, requestPath)
+		}
+		targets := make([]string, 0, len(routes))
+		for target, kind := range routes {
+			kinds[target] = kind
+			if kind == "funnel" {
+				funnel = "on"
 			}
-			seen[tailscaleURL] = struct{}{}
-			urls = append(urls, tailscaleURL)
+			targets = append(targets, target)
+		}
+		slices.Sort(targets)
+		for _, target := range targets {
+			if _, exists := seen[target]; !exists {
+				urls = append(urls, target)
+			}
 		}
 	}
-
-	// appendForPath("/mcp")
-	appendForPath("/mcp/" + token)
 
 	if len(urls) == 0 {
 		urls = append(urls, "/mcp")
 	}
 
-	return urls
+	return urls, kinds, funnel
 }
 
 func (s *Server) connectMessageURL(r *http.Request, token, sessionID string) string {
