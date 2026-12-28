@@ -99,3 +99,62 @@ func TestProjectOAuthClientAPIHidesCallbackAndTokenUntilReveal(t *testing.T) {
 		t.Fatalf("connect status = %d, body = %s", connectResponse.Code, connectResponse.Body.String())
 	}
 }
+
+func TestChatGPTDefaultAndAdminReview(t *testing.T) {
+	store, err := storage.NewStore(filepath.Join(t.TempDir(), "mcpbox.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	ctx := context.Background()
+	project := &models.Project{Name: "Test", BearerAuthEnabled: true}
+	if err := store.CreateProject(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	api := NewServer(store, orchestrator.NewRegistry(ctx))
+	base := "/api/projects/" + strconv.Itoa(int(project.ID))
+	post := httptest.NewRequest("POST", base+"/oauth-clients", strings.NewReader(`{"provider":"chatgpt","name":"Example"}`))
+	res := httptest.NewRecorder()
+	api.Handler().ServeHTTP(res, post)
+	if res.Code != 201 {
+		t.Fatal(res.Code)
+	}
+	client, err := store.GetProjectOAuthClientByName(ctx, project.ID, "Example")
+	if err != nil || client == nil || client.RedirectURI != models.ChatGPTCallback {
+		t.Fatal("wrong default")
+	}
+	review := models.ChatGPTCallbackReview{ProjectID: project.ID, ClientID: client.ID, Reference: "first", Original: client.RedirectURI, Candidate: "https://chatgpt.com/oauth/test"}
+	if err := storage.ProposeChatGPTCallback(store.DB(), review); err != nil {
+		t.Fatal(err)
+	}
+	review.Reference = "second"
+	if err := storage.ProposeChatGPTCallback(store.DB(), review); err != nil {
+		t.Fatal(err)
+	}
+	check := func(method, ref string, status int) {
+		t.Helper()
+		req := httptest.NewRequest(method, base+"/chatgpt-callbacks/"+ref, nil)
+		if sharedAdminAPIScope(req) != "pro:admin" {
+			t.Fatal("missing admin scope")
+		}
+		out := httptest.NewRecorder()
+		api.Handler().ServeHTTP(out, req)
+		if out.Code != status {
+			t.Fatalf("status %d, expected %d", out.Code, status)
+		}
+		if status == 200 && !strings.Contains(out.Body.String(), review.Candidate) {
+			t.Fatal("callback not shown")
+		}
+	}
+	check("POST", "first", 404)
+	check("GET", "second", 200)
+	if storage.ChatGPTCallbackAllowed(store.DB(), project.ID, client.ID, client.RedirectURI, review.Candidate) {
+		t.Fatal("GET approved callback")
+	}
+	check("POST", "second", 200)
+	check("POST", "second", 404)
+	updated, err := store.GetProjectOAuthClient(ctx, project.ID, client.ID)
+	if err != nil || updated.Token != client.Token || updated.RedirectURI != client.RedirectURI {
+		t.Fatal("client changed")
+	}
+}

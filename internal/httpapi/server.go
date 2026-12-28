@@ -531,7 +531,7 @@ func sharedAdminAPIScope(r *http.Request) string {
 		return ""
 	}
 
-	if strings.HasSuffix(cleanedPath, "/token") && strings.Contains(cleanedPath, "/oauth-clients/") {
+	if strings.Contains(cleanedPath, "/chatgpt-callbacks/") || (strings.HasSuffix(cleanedPath, "/token") && strings.Contains(cleanedPath, "/oauth-clients/")) {
 		return "pro:admin"
 	}
 	if strings.HasSuffix(cleanedPath, "/migrate-policybox") || strings.HasSuffix(cleanedPath, "/bearer-token") || strings.HasSuffix(cleanedPath, "/regenerate-token") {
@@ -580,6 +580,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/rag/collections/", s.handleDeleteRAGCollection)
 	s.mux.HandleFunc("GET /api/projects", s.handleListProjects)
 	s.mux.HandleFunc("POST /api/projects", s.handleCreateProject)
+	s.mux.HandleFunc("GET /api/projects/{projectID}/chatgpt-callbacks/{reference}", s.handleChatGPTCallbackReview)
+	s.mux.HandleFunc("POST /api/projects/{projectID}/chatgpt-callbacks/{reference}", s.handleChatGPTCallbackReview)
 	s.mux.HandleFunc("GET /api/projects/{projectID}/oauth-clients", s.handleListProjectOAuthClients)
 	s.mux.HandleFunc("POST /api/projects/{projectID}/oauth-clients", s.handleCreateProjectOAuthClient)
 	s.mux.HandleFunc("GET /api/projects/{projectID}/oauth-clients/{clientID}/token", s.handleRevealProjectOAuthClientToken)

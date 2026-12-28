@@ -40,7 +40,8 @@ export function ProjectOAuthClientsDialog({
   const [busyClientId, setBusyClientId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
-  const [claude, setClaude] = useState(false);
+  const [provider, setProvider] = useState<'chatgpt' | 'claude' | 'other'>('chatgpt');
+  const claude = provider === 'claude';
   const [redirectURI, setRedirectURI] = useState('');
   const [revealedToken, setRevealedToken] = useState('');
   const [revealedClientName, setRevealedClientName] = useState('');
@@ -80,7 +81,7 @@ export function ProjectOAuthClientsDialog({
         messages.requestFailed,
         {
           method: 'POST',
-          body: JSON.stringify({ name, redirect_uri: claude ? 'https://claude.ai/api/mcp/auth_callback' : redirectURI }),
+          body: JSON.stringify(provider === 'chatgpt' ? { name, provider } : { name, redirect_uri: claude ? 'https://claude.ai/api/mcp/auth_callback' : redirectURI }),
         },
       );
       setName('');
@@ -185,11 +186,11 @@ export function ProjectOAuthClientsDialog({
 
         <form className="grid gap-3 rounded-xl border border-border bg-background p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_auto] md:items-end" onSubmit={createClient}>
           <div className="flex gap-1 rounded-lg bg-muted p-1 md:col-span-3 md:w-fit">
-            {[false, true].map((isClaude) => (
-              <button key={String(isClaude)} type="button" aria-pressed={claude === isClaude}
-                onClick={() => { setClaude(isClaude); setError(null); }}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium ${claude === isClaude ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
-                {isClaude ? 'Claude' : labels.otherOAuth}
+            {(['chatgpt', 'claude', 'other'] as const).map((option) => (
+              <button key={option} type="button" aria-pressed={provider === option}
+                onClick={() => { setProvider(option); setError(null); }}
+                className={`rounded-md px-3 py-1.5 text-sm font-medium ${provider === option ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+                {option === 'chatgpt' ? 'ChatGPT' : option === 'claude' ? 'Claude' : labels.otherOAuth}
               </button>
             ))}
           </div>
@@ -203,7 +204,9 @@ export function ProjectOAuthClientsDialog({
               placeholder={claude ? "Anna" : "chatgpt-user-1"}
             />
           </label>
-          {claude ? <p className="text-sm leading-5 text-muted-foreground">{labels.claudeSetup}</p> : (
+          {provider === 'chatgpt' ? (
+            <p className="text-sm leading-5 text-muted-foreground">{labels.chatGPTSetup}</p>
+          ) : claude ? <p className="text-sm leading-5 text-muted-foreground">{labels.claudeSetup}</p> : (
           <label className="block space-y-2">
             <span className="text-sm font-medium">{labels.oauthCallbackURL}</span>
             <input
@@ -212,7 +215,7 @@ export function ProjectOAuthClientsDialog({
               value={redirectURI}
               onChange={(event) => setRedirectURI(event.target.value)}
               className="h-10 w-full rounded-md border border-border bg-input-background px-3 text-sm outline-none focus:border-electric-blue"
-              placeholder="https://chatgpt.com/connector/oauth/..."
+              placeholder="https://example.com/oauth/callback"
             />
           </label>)}
           <button
@@ -223,7 +226,7 @@ export function ProjectOAuthClientsDialog({
             {creating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             {labels.addOAuthClient}
           </button>
-          {!claude && <p className="text-xs text-muted-foreground md:col-span-3">{labels.callbackStoredHidden}</p>}
+          {provider === 'other' && <p className="text-xs text-muted-foreground md:col-span-3">{labels.callbackStoredHidden}</p>}
         </form>
 
         {error ? (

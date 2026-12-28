@@ -179,7 +179,19 @@ export type Dictionary = {
     addOAuthClient: string;
     oauthClientsDescription: string;
     claudeSetup: string;
+    cancel: string;
     otherOAuth: string;
+    chatGPTSetup: string;
+    chatGPTFailed: string;
+    callbackMismatch: string;
+    reviewCallback: string;
+    verifyCallback: string;
+    approveCallback: string;
+    callbackApproved: string;
+    callbackExpired: string;
+    callbackUnsafe: string;
+    callbackAdmin: string;
+    bearerHint: string;
     clientName: string;
     createdAt: string;
     noOAuthClients: string;
@@ -519,7 +531,19 @@ export const dictionaries: Record<Language, Dictionary> = {
       addOAuthClient: 'Add connection',
       oauthClientsDescription: 'Use a separate connection for each person. The name identifies their activity in Logs.',
       claudeSetup: 'In Claude, choose OAuth → Your own OAuth client. Copy the Client ID from the table and use the token shown by the eye button as the Client Secret.',
-      otherOAuth: 'ChatGPT / Other',
+      cancel: 'Cancel',
+      otherOAuth: 'Other',
+      chatGPTSetup: 'MCPBox sets the callback automatically. Use the client name as Client ID and the token behind the eye icon as Client Secret.',
+      chatGPTFailed: 'ChatGPT connection failed',
+      callbackMismatch: 'The requested callback differs from the saved address.',
+      reviewCallback: 'Review connection',
+      verifyCallback: 'Verify this address against the callback shown by ChatGPT before approving it. Approval keeps the old address and token valid.',
+      approveCallback: 'Approve address',
+      callbackApproved: 'Address approved. Retry the connection in ChatGPT.',
+      callbackExpired: 'This request expired or was already processed. Retry in ChatGPT if needed.',
+      callbackUnsafe: 'No eligible address to approve. Check the app settings and retry.',
+      callbackAdmin: 'Ask a project administrator to review the address.',
+      bearerHint: 'Bearer token missing or invalid. This can happen before OAuth starts. Check the next authorization event.',
       clientName: 'Client name',
       createdAt: 'Created',
       noOAuthClients: 'No OAuth connections yet.',
@@ -888,7 +912,19 @@ export const dictionaries: Record<Language, Dictionary> = {
       addOAuthClient: 'Добавить подключение',
       oauthClientsDescription: 'Создайте отдельное подключение для каждого человека. Его имя будет видно в журнале действий.',
       claudeSetup: 'В Claude выберите OAuth → Your own OAuth client. Скопируйте Client ID из таблицы. Для Client Secret нажмите на значок глаза и скопируйте персональный токен.',
-      otherOAuth: 'ChatGPT / Другие',
+      cancel: 'Отмена',
+      otherOAuth: 'Другие',
+      chatGPTSetup: 'MCPBox подставит адрес возврата автоматически. В ChatGPT укажите имя клиента в Client ID, а персональный токен под значком глаза — в Client Secret.',
+      chatGPTFailed: 'Ошибка подключения ChatGPT',
+      callbackMismatch: 'Запрошенный адрес возврата отличается от сохранённого.',
+      reviewCallback: 'Исправить подключение',
+      verifyCallback: 'Сверьте адрес с настройками ChatGPT. Подтверждайте только знакомый адрес. Старый адрес и токен продолжат работать.',
+      approveCallback: 'Подтвердить адрес',
+      callbackApproved: 'Адрес подтверждён. Повторите подключение в ChatGPT.',
+      callbackExpired: 'Запрос устарел или уже обработан. При необходимости повторите подключение в ChatGPT.',
+      callbackUnsafe: 'Нет подходящего адреса для подтверждения. Проверьте настройки приложения и повторите подключение.',
+      callbackAdmin: 'Попросите администратора проверить адрес.',
+      bearerHint: 'Токен отсутствует или неверен. Такое бывает при первом запросе до входа через OAuth. Проверьте следующее событие авторизации.',
       clientName: 'Имя клиента',
       createdAt: 'Создано',
       noOAuthClients: 'OAuth-подключений пока нет.',

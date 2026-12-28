@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/ArturSaleev/MCPBox/app"
+	"github.com/ArturSaleev/MCPBox/internal/models"
+	"github.com/ArturSaleev/MCPBox/internal/storage"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
@@ -293,5 +295,85 @@ func TestChatGPTOAuthCodeRejectsWrongPKCEAndReplay(t *testing.T) {
 	replay.Body.Close()
 	if replay.StatusCode != http.StatusBadRequest {
 		t.Fatalf("authorization code replay status %d", replay.StatusCode)
+	}
+}
+
+func TestChatGPTCallbackCompatibilityAndReview(t *testing.T) {
+	for _, named := range []bool{false, true} {
+		t.Run(map[bool]string{true: "named", false: "project"}[named], func(t *testing.T) {
+			server, db := newOAuthTestServer(t)
+			defer server.Close()
+			if err := db.AutoMigrate(&models.ChatGPTCallbackReview{}); err != nil {
+				t.Fatal(err)
+			}
+			old := "https://chatgpt.com/connector/oauth/old-id"
+			secret := "project-bearer-secret"
+			name := "another"
+			var id uint
+			if named {
+				name = "chatgpt"
+				secret = "personal"
+				id = 1
+			}
+			if err := db.Exec("UPDATE projects SET oauth_redirect_uri=? WHERE id=1", old).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("INSERT INTO project_oauth_clients(project_id,name,redirect_uri,token) VALUES(1,?,?,?)", name, old, "personal").Error; err != nil {
+				t.Fatal(err)
+			}
+			verifier := "test-verifier"
+			digest := sha256.Sum256([]byte(verifier))
+			challenge := base64.RawURLEncoding.EncodeToString(digest[:])
+			login := func(uri string) {
+				t.Helper()
+				code := authorizeOAuthTestCode(t, server, uri, challenge)
+				response := exchangeOAuthTestCode(t, server, code, uri, verifier, secret)
+				defer response.Body.Close()
+				if response.StatusCode != 200 {
+					t.Fatalf("exchange: %d", response.StatusCode)
+				}
+			}
+			login(old)
+			login(models.ChatGPTCallback)
+			reject := func(uri string) {
+				t.Helper()
+				q := url.Values{"client_id": {"chatgpt"}, "redirect_uri": {uri}, "response_type": {"code"}, "resource": {server.URL + "/mcp/project-token"}, "code_challenge": {challenge}, "code_challenge_method": {"S256"}}
+				response, err := server.Client().Get(server.URL + "/oauth/authorize?" + q.Encode())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer response.Body.Close()
+				if response.StatusCode != 400 || response.Header.Get("Location") != "" {
+					t.Fatal("unexpected redirect")
+				}
+			}
+			for _, uri := range []string{"https://chatgpt.com.example.org/oauth", "https://chatgpt.com@evil.example/oauth", models.ChatGPTCallback + "?x=1", models.ChatGPTCallback + "#fragment", "http://chatgpt.com/oauth", "https://chatgpt.com/%2fother"} {
+				reject(uri)
+			}
+			var count int64
+			if err := db.Model(&models.ChatGPTCallbackReview{}).Count(&count).Error; err != nil || count != 0 {
+				t.Fatal("unsafe proposal")
+			}
+			future := "https://chatgpt.com/oauth/new_callback"
+			reject(future)
+			var review models.ChatGPTCallbackReview
+			if err := db.First(&review).Error; err != nil || review.ClientID != id || review.Candidate != future {
+				t.Fatal("proposal missing", err)
+			}
+			if _, err := storage.ReviewChatGPTCallback(db, 2, review.Reference, true); err == nil {
+				t.Fatal("wrong project approved")
+			}
+			if _, err := storage.ReviewChatGPTCallback(db, 1, review.Reference, true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := storage.ReviewChatGPTCallback(db, 1, review.Reference, true); err == nil {
+				t.Fatal("replayed approval")
+			}
+			login(future)
+			login(old)
+			if storage.ChatGPTCallbackAllowed(db, 1, id+1, old, future) {
+				t.Fatal("approval leaked")
+			}
+		})
 	}
 }

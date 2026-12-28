@@ -66,7 +66,7 @@ func NewStore(dsn string) (*Store, error) {
 	if err := ensureProjectOAuthClientSchema(db); err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&models.AuditLog{}); err != nil {
+	if err := db.AutoMigrate(&models.AuditLog{}, &models.ChatGPTCallbackReview{}); err != nil {
 		return nil, err
 	}
 	if err := db.AutoMigrate(&models.PerformanceMetric{}); err != nil {
@@ -714,16 +714,21 @@ func (s *Store) SetProjectOAuthClientEnabled(ctx context.Context, projectID, cli
 }
 
 func (s *Store) DeleteProjectOAuthClient(ctx context.Context, projectID, clientID uint) error {
-	result := s.db.WithContext(ctx).
-		Where("project_id = ? AND id = ?", projectID, clientID).
-		Delete(&models.ProjectOAuthClient{})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("project_id=? AND client_id=?", projectID, clientID).Delete(&models.ChatGPTCallbackReview{}).Error; err != nil {
+			return err
+		}
+		result := tx.
+			Where("project_id = ? AND id = ?", projectID, clientID).
+			Delete(&models.ProjectOAuthClient{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
 }
 
 func (s *Store) AddServer(ctx context.Context, server *models.MCPServer) error {
@@ -817,6 +822,9 @@ func (s *Store) DeleteProject(ctx context.Context, projectID uint) error {
 			return err
 		}
 		if err := tx.Where("project_id = ?", projectID).Delete(&models.ProjectPackageInstance{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("project_id = ?", projectID).Delete(&models.ChatGPTCallbackReview{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("project_id = ?", projectID).Delete(&models.ProjectOAuthClient{}).Error; err != nil {

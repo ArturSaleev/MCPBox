@@ -21,7 +21,7 @@ Check the project MCP URL, including its project token. Then check whether the M
 
 For ChatGPT OAuth connections, inspect the `outcome` field in MCPBox **Logs**:
 
-- `redirect_uri_mismatch` means the callback from the current ChatGPT setup does not match the stored value. Recreate the OAuth client with the callback from that same open ChatGPT window.
+- For `redirect_uri_mismatch`, open **Logs → ChatGPT connection failed → Review connection**. An administrator must verify the address against a trusted ChatGPT source before selecting **Approve address**. Retry sign-in. Only the latest request within 30 minutes with a simple HTTPS path on `chatgpt.com` and no parameters is eligible. Never approve an unfamiliar address. The original address and token remain valid. Existing `https://chatgpt.com/connector/oauth/<id>` connections also accept the new default automatically.
 - `no such table: project_oauth_clients` means an older process is still running after the update. Restart MCPBox; startup will create the table or safely migrate it from the former name while preserving existing clients.
 
 ## 4. A Marketplace package fails

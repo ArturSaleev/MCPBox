@@ -77,7 +77,7 @@ Protected-resource metadata is only advertised for a project with **Bearer authe
 
 In ChatGPT, open **Settings → Apps → Create**. In a Business, Enterprise, or Edu workspace, an administrator may first need to enable developer mode and grant you permission.
 
-Enter the public MCP endpoint URL, choose OAuth authentication if ChatGPT asks for it, and start the tool scan. ChatGPT will show the callback/redirect URL that it intends to use.
+Enter the public MCP endpoint URL, choose OAuth authentication if ChatGPT asks for it, and start the tool scan.
 
 ## Step 3: create an OAuth client in MCPBox
 
@@ -85,14 +85,14 @@ Keep the current ChatGPT setup open, then:
 
 1. Open the target project in MCPBox.
 2. Select the users icon next to the connection information.
-3. Enter a unique client name and paste the exact callback URL shown by ChatGPT.
+3. Select **OAuth connections → ChatGPT** and enter a unique name. MCPBox supplies `https://chatgpt.com/connector_platform_oauth_redirect`. Choose **Other** for a manual address.
 4. Create the client, reveal its token with the dedicated action, and copy it.
 5. Return to the same ChatGPT setup: use the client name as the OAuth client ID and its token as the OAuth client secret.
 6. Keep the public MCP endpoint as the resource/server URL and wait for tool scanning to finish.
 
 The callback URL is stored in the database but is not displayed after creation. The token is also hidden until explicitly revealed. The table only shows the client name, status, creation date, and management actions.
 
-If ChatGPT reports `redirect_uri_mismatch`, the current callback differs from the stored value. Delete and recreate that OAuth client with the callback from the current ChatGPT window. Do not restart the app-creation flow afterward, because a new flow may issue a different callback URL.
+For `redirect_uri_mismatch`, open **Logs → ChatGPT connection failed → Review connection**. An administrator must verify the address against a trusted ChatGPT source before selecting **Approve address**. Retry sign-in. Only the latest request within 30 minutes with a simple HTTPS path on `chatgpt.com` and no parameters is eligible. Never approve an unfamiliar address. The original address and token remain valid. Existing `https://chatgpt.com/connector/oauth/<id>` connections also accept the new default automatically.
 
 ## Step 4: test safely
 

@@ -3762,6 +3762,7 @@ export default function App() {
       <Suspense fallback={viewLoadingFallback}>
         {activeView === 'logs' ? (
             <LogsView
+              canAdmin={canAdminPro}
               labels={labels}
               messages={messages}
               projects={projects}

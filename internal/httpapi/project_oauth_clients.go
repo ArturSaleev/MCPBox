@@ -9,10 +9,12 @@ import (
 	"time"
 
 	"github.com/ArturSaleev/MCPBox/internal/models"
+	"github.com/ArturSaleev/MCPBox/internal/storage"
 	"gorm.io/gorm"
 )
 
 type createProjectOAuthClientRequest struct {
+	Provider    string `json:"provider"`
 	Name        string `json:"name"`
 	RedirectURI string `json:"redirect_uri"`
 }
@@ -69,6 +71,9 @@ func (s *Server) handleCreateProjectOAuthClient(w http.ResponseWriter, r *http.R
 	if err := decodeJSON(r.Body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
+	}
+	if req.Provider == "chatgpt" {
+		req.RedirectURI = models.ChatGPTCallback
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	req.RedirectURI = strings.TrimSpace(req.RedirectURI)
@@ -224,4 +229,28 @@ func mapProjectOAuthClient(client models.ProjectOAuthClient) projectOAuthClientR
 		IsEnabled: client.IsEnabled,
 		CreatedAt: client.CreatedAt.UTC().Format(time.RFC3339),
 	}
+}
+
+func (s *Server) handleChatGPTCallbackReview(w http.ResponseWriter, r *http.Request) {
+	projectID, ok := requestPathUint(r, "projectID")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	approve := r.Method == http.MethodPost
+	ref := r.PathValue("reference")
+	review, err := storage.ReviewChatGPTCallback(s.store.DB().WithContext(r.Context()), projectID, ref, approve)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, errors.New("callback review failed"))
+		return
+	}
+	if approve {
+		s.logAudit(r.Context(), &projectID, nil, "project_chatgpt_callback_approved", clientActor(r), "client_id="+strconv.FormatUint(uint64(review.ClientID), 10))
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"callback": review.Candidate})
 }

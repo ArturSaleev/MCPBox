@@ -20,6 +20,7 @@ import (
 	"github.com/ArturSaleev/MCPBox/app"
 	"github.com/ArturSaleev/MCPBox/internal/models"
 	"github.com/ArturSaleev/MCPBox/internal/proauth"
+	"github.com/ArturSaleev/MCPBox/internal/storage"
 	"gorm.io/gorm"
 )
 
@@ -31,7 +32,7 @@ type projectOAuthRecord struct {
 	Token             string
 	BearerAuthEnabled bool
 	BearerToken       string
-	OAuthRedirectURI  string
+	OAuthRedirectURI  string `gorm:"column:oauth_redirect_uri"`
 }
 
 type projectOAuthClientRecord struct {
@@ -225,13 +226,25 @@ func registerChatGPTOAuthRoutes(runtime *app.RuntimeContext, mux *http.ServeMux)
 			return
 		} else if oauthClientCount > 0 {
 			legacyRedirectURI := strings.TrimSpace(project.OAuthRedirectURI)
-			if legacyRedirectURI == "" || redirectURI != legacyRedirectURI {
+			if legacyRedirectURI == "" || (!models.IsChatGPTCallback(legacyRedirectURI) && redirectURI != legacyRedirectURI) {
 				logOAuthAudit(runtime, r.Context(), &project.ID, "project_oauth_authorize_failed", authorizeDetail, "oauth_client_not_found")
 				writeOAuthRedirectOrError(w, r, redirectURI, query.Get("state"), "invalid_request", "OAuth client was not found")
 				return
 			}
 		}
-		if !oauthRedirectURIAllowed(redirectURI, configuredRedirectURI) {
+		if !oauthRedirectURIAllowed(redirectURI, configuredRedirectURI) && !storage.ChatGPTCallbackAllowed(runtime.DB.WithContext(r.Context()), project.ID, projectOAuthClientID, configuredRedirectURI, redirectURI) {
+			if models.IsChatGPTCallback(configuredRedirectURI) {
+				authorizeDetail["provider"] = "chatgpt"
+				if models.ReviewableChatGPTCallback(redirectURI) {
+					ref, refErr := randomURLToken(18)
+					if refErr == nil && storage.ProposeChatGPTCallback(runtime.DB.WithContext(r.Context()), models.ChatGPTCallbackReview{ProjectID: project.ID, ClientID: projectOAuthClientID, Original: configuredRedirectURI, Candidate: redirectURI, Reference: ref}) == nil {
+						authorizeDetail["callback_review"] = ref
+					}
+				}
+				logOAuthAudit(runtime, r.Context(), &project.ID, "project_oauth_authorize_failed", authorizeDetail, "redirect_uri_mismatch")
+				writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "ChatGPT callback mismatch. Check the project logs in MCPBox.")
+				return
+			}
 			logOAuthAudit(runtime, r.Context(), &project.ID, "project_oauth_authorize_failed", authorizeDetail, "redirect_uri_mismatch")
 			writeOAuthRedirectOrError(w, r, redirectURI, query.Get("state"), "invalid_request", "redirect_uri does not match the callback URL configured in the project")
 			return
@@ -371,7 +384,7 @@ func registerChatGPTOAuthRoutes(runtime *app.RuntimeContext, mux *http.ServeMux)
 				writeOAuthTokenError(w, http.StatusInternalServerError, "server_error", "OAuth client lookup failed")
 				return
 			}
-			if oauthClient == nil || !oauthClient.IsEnabled || oauthClient.ProjectID != project.ID || !oauthClient.matchesID(clientID) || oauthClient.RedirectURI != redirectURI {
+			if oauthClient == nil || !oauthClient.IsEnabled || oauthClient.ProjectID != project.ID || !oauthClient.matchesID(clientID) || !storage.ChatGPTCallbackAllowed(runtime.DB.WithContext(r.Context()), project.ID, oauthClient.ID, oauthClient.RedirectURI, redirectURI) {
 				logOAuthAudit(runtime, r.Context(), &project.ID, "project_oauth_token_failed", tokenDetail, "oauth_client_invalid_or_disabled")
 				writeOAuthTokenError(w, http.StatusUnauthorized, "invalid_client", "OAuth client is invalid or disabled")
 				return
@@ -466,7 +479,7 @@ func loadProjectOAuthRecord(ctx context.Context, runtime *app.RuntimeContext, to
 		Token             string
 		BearerAuthEnabled bool
 		BearerToken       string
-		OAuthRedirectURI  string
+		OAuthRedirectURI  string `gorm:"column:oauth_redirect_uri"`
 	}
 	err := runtime.DB.WithContext(ctx).
 		Table("projects").

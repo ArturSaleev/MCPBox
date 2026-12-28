@@ -2,6 +2,7 @@ import { useState, type RefObject } from 'react';
 
 import { Download, LoaderCircle, RefreshCw, Trash2 } from 'lucide-react';
 
+import { apiRequest, APIRequestError } from '../utils/api';
 import { dictionaries } from '../i18n';
 import {
   Select,
@@ -123,6 +124,7 @@ type ProActivityCopy = {
 };
 
 type LogsViewProps = {
+  canAdmin: boolean;
   labels: typeof dictionaries.en.labels;
   messages: typeof dictionaries.en.messages;
   projects: ProjectOption[];
@@ -494,6 +496,7 @@ function buildExportFileName(projectName: string | null, filterMode: LogsFilterM
 }
 
 export function LogsView({
+  canAdmin,
   labels,
   messages,
   projects,
@@ -735,6 +738,8 @@ export function LogsView({
                 >
                   {visibleLogs.map((entry) => {
                     const metadata = extractAuditMetadata(entry);
+                    const failure = entry.action === 'project_oauth_authorize_failed' ? safeParseJSON(entry.detail) : null;
+                    const mismatch = failure?.outcome === 'redirect_uri_mismatch' && failure.provider === 'chatgpt';
                     return (
                       <div
                         key={entry.id}
@@ -745,7 +750,7 @@ export function LogsView({
                           <span className="shrink-0 text-muted-foreground">
                             {new Date(entry.created_at).toLocaleTimeString()}
                           </span>
-                          <span className="max-w-full break-all text-electric-blue">{formatAuditAction(entry.action)}</span>
+                          <span className="max-w-full break-all text-electric-blue">{mismatch ? labels.chatGPTFailed : formatAuditAction(entry.action)}</span>
 
                           <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] text-success">
                             {proActivityCopy.actor}
@@ -778,7 +783,10 @@ export function LogsView({
                               whiteSpace: 'pre-wrap',
                             }}
                           >
-                            {formatAuditDetail(entry)}
+                            {mismatch && entry.project_id ? (
+                              <CallbackReview labels={labels} messages={messages} canAdmin={canAdmin}
+                                projectId={entry.project_id} failure={failure} />
+                            ) : entry.action === 'connect_blocked_bearer_auth' ? labels.bearerHint : formatAuditDetail(entry)}
                           </div>
                         ) : null}
                       </div>
@@ -1042,5 +1050,58 @@ export function LogsView({
         </div>
       )}
     </section>
+  );
+}
+
+function CallbackReview({ labels, messages, canAdmin, projectId, failure }: Pick<LogsViewProps, 'labels' | 'messages' | 'canAdmin'> & {
+  projectId: number;
+  failure: Record<string, unknown>;
+}) {
+  const [callback, setCallback] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const reference = failure.callback_review;
+  const name = typeof failure.oauth_client_name === 'string' ? failure.oauth_client_name : '';
+
+  async function review(approve: boolean) {
+    setBusy(true);
+    try {
+      const response = await apiRequest<{ callback: string }>(
+        `/api/projects/${projectId}/chatgpt-callbacks/${reference}`,
+        messages.requestFailed, { method: approve ? 'POST' : 'GET' },
+      );
+      if (approve) setStatus(labels.callbackApproved);
+      else setCallback(response.callback);
+    } catch (error) {
+      setStatus(error instanceof APIRequestError && error.status === 404
+        ? labels.callbackExpired : error instanceof Error ? error.message : messages.requestFailed(500));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2 py-1 font-sans text-sm" aria-live="polite">
+      <p>{name && <strong>{name} · </strong>}{labels.callbackMismatch}</p>
+      {status || (typeof reference !== 'string' || !/^[A-Za-z0-9_-]{24}$/.test(reference)
+        ? labels.callbackUnsafe : !canAdmin ? labels.callbackAdmin : (
+          <>
+            {callback && (
+              <>
+                <code className="block break-all rounded bg-muted p-2">{callback}</code>
+                <p>{labels.verifyCallback}</p>
+              </>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="rounded-md bg-brand-solid px-3 py-2 text-white disabled:opacity-50"
+                disabled={busy} onClick={() => void review(Boolean(callback))}>
+                {callback ? labels.approveCallback : labels.reviewCallback}
+              </button>
+              {callback && <button type="button" disabled={busy} className="rounded-md border border-border px-3"
+                onClick={() => setCallback('')}>{labels.cancel}</button>}
+            </div>
+          </>
+        ))}
+    </div>
   );
 }
